@@ -1,105 +1,191 @@
-# Untappd for Home Assistant
+<p align="center">
+  <img src="assets/icon@2x.png" alt="Untappd for Home Assistant" width="160">
+</p>
 
-Shows [Untappd](https://untappd.com) profile stats and recent check-ins in Home Assistant,
-and fires an event for every new check-in.
+<h1 align="center">Untappd for Home Assistant</h1>
 
-Untappd no longer gives out public API access without a commercial agreement, so this
-integration reads your **public profile page** (`untappd.com/user/<username>`). No login
-or credentials are needed.
+<p align="center">
+  A Home Assistant integration that shows Untappd profile stats and recent check-ins,
+  and fires an event for every new check-in.
+</p>
 
-> **Heads up:** this scrapes a web page. It can break if Untappd changes its HTML, and it
-> may go against Untappd's terms of service. Keep the polling rate low. This project is not affiliated with Untappd.
+<p align="center">
+  <a href="https://github.com/calielc/untappd-ha/releases"><img alt="Release" src="https://img.shields.io/github/v/release/calielc/untappd-ha"></a>
+  <img alt="Home Assistant" src="https://img.shields.io/badge/Home%20Assistant-2024.11%2B-41BDF5?logo=homeassistant&logoColor=white">
+  <a href="https://hacs.xyz/docs/faq/custom_repositories/"><img alt="HACS" src="https://img.shields.io/badge/HACS-custom-orange"></a>
+  <img alt="IoT class" src="https://img.shields.io/badge/IoT-cloud%20polling-informational">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
 
-## Entities
+> **Heads up:** Untappd no longer gives out API access without a commercial agreement, so
+> this integration reads Untappd's web pages. It can break when Untappd changes its HTML,
+> and it may go against Untappd's terms of service. Keep the polling rate low. This project
+> is not affiliated with Untappd.
 
-| Entity | Description |
-| --- | --- |
-| Total check-ins | All-time check-ins |
-| Unique beers | Distinct beers |
-| Badges | Badges earned |
-| Friends | Friend count |
-| Last check-in | Timestamp, with beer, brewery, venue, rating, comment and links as attributes |
-| Last beer | Name of the last beer checked in |
-| Last rating | Rating on the last check-in |
-| Recent check-in 1 to 5 | Beer and brewery of each of your latest check-ins, with rating, venue, time and picture as attributes (Strava-style cards) |
-| Check-in (event) | Fires `new_checkin` for each new check-in |
+---
 
-### Beer-history statistics (optional, needs a session cookie)
+## Contents
 
-| Entity | Description |
-| --- | --- |
-| Average rating / Average global rating | Your mean rating, and the community mean for the same beers |
-| Rated beers | Beers you have rated (rating distribution as an attribute) |
-| Average ABV / Average IBU | Means over your beer history |
-| Unique breweries / Unique styles | Distinct counts |
-| Top style / Top brewery | Most-checked-in, with the top 10 as attributes |
-| Highest rated beer | Your top 5 as an attribute |
-| Strongest beer | Highest ABV |
-| New beers this year / last 30 days | Beers first checked in during the period |
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Entities](#entities)
+- [Events](#events)
+- [Examples](#examples)
+- [Tips and troubleshooting](#tips-and-troubleshooting)
+- [Diagnostics](#diagnostics)
+- [Development](#development)
 
-These sensors stay empty until the first full sync finishes (about 1 to 2 minutes, one
-page of 25 beers every 1.5 seconds). The history is cached on disk, refreshed from the
-newest page on every update and fully re-synced once a day.
+## Features
+
+- **No login needed.** Enter a username and the public profile is read: total check-ins,
+  unique beers, badges, friends and the 5 most recent check-ins.
+- **Check-in events.** An event entity fires `new_checkin` for every new check-in, with
+  the beer, brewery, rating, venue and comment, ready for your own automations.
+- **Recent check-ins with labels.** Each of the 5 recent check-ins is a sensor with the
+  beer label as its picture.
+- **Happy hour.** A faster update interval in the evening, the normal one the rest of the
+  day.
+- **Beer-history statistics (optional).** With a session cookie from your browser you also
+  get averages, top styles and breweries, highest rated and strongest beers, and new beers
+  per period.
+- **More than one user.** Add an entry per username, for friends or anyone with a public
+  profile.
+
+## How it works
+
+1. **Profile page.** On every update the integration reads
+   `untappd.com/user/<username>`. Untappd caches this page for hours, so each request adds
+   a unique query string to get a fresh copy.
+2. **Check-ins.** The page lists the 5 latest check-ins. A check-in that was not on the
+   page before fires the `new_checkin` event. Check-ins already on the page at start-up do
+   not fire, so a restart never replays old ones.
+3. **Beer history (with a cookie).** The signed-in beer-history pages are read 25 beers at
+   a time, 1.5 seconds apart. The history is cached on disk, the newest page is read on
+   every update, and the full history is read again once a day.
+
+## Requirements
+
+- Home Assistant 2024.11 or newer (2026.3 or newer to show the integration's icon).
+- An Untappd username with a **public** profile.
+- Optional: a browser signed in to untappd.com, to copy the session cookie for the
+  beer-history statistics.
 
 ## Installation
 
 ### HACS (custom repository)
 
-1. HACS → ⋮ → **Custom repositories**.
-2. Add `https://github.com/calielc/untappd-ha` as category **Integration**.
-3. Install **Untappd**, then restart Home Assistant.
+1. In HACS, open the menu (three dots) and select **Custom repositories**.
+2. Add `https://github.com/calielc/untappd-ha` with the type **Integration**.
+3. Find **Untappd** in HACS and select **Download**.
+4. Restart Home Assistant.
 
 ### Manual
 
-Copy `custom_components/untappd` into your config's `custom_components` folder and restart.
+1. Download `untappd.zip` from the
+   [latest release](https://github.com/calielc/untappd-ha/releases/latest).
+2. Unzip it into `custom_components/untappd` in your Home Assistant configuration folder.
+3. Restart Home Assistant.
 
-## Setup
+## Configuration
 
-Requires Home Assistant 2024.11 or newer.
+1. Go to **Settings → Devices & services → Add integration** and select **Untappd**.
+2. Enter the **Untappd username**.
+3. Optional: paste a **session cookie** and your browser's **User-Agent** (see
+   [Session cookie](#session-cookie)). Leave them empty for the public profile only.
 
-Settings → Devices & Services → **Add Integration** → **Untappd**, then enter the
-username. The profile must be public.
+Add one entry per username. Each user gets their own device, sensors, event entity and
+update interval. Every entry is a separate request to Untappd, so keep intervals gentle.
 
 ### Update interval and happy hour
 
-Set these in the integration's options:
+Select **Configure** on the integration entry to change these:
 
-| Option | Default |
-| --- | --- |
-| Update interval | 30 minutes (15 to 1440) |
-| Happy-hour update interval | 15 minutes (15 to 1440) |
-| Happy hour | 17:00 to 01:00 |
+| Option | Default | Range |
+| --- | --- | --- |
+| Update interval | 30 minutes | 15 to 1440 |
+| Happy-hour update interval | 15 minutes | 15 to 1440 |
+| Happy hour starts | 17:00 | |
+| Happy hour ends | 01:00 | |
 
 The happy-hour interval applies only inside the happy-hour window, which may cross
-midnight. Set both intervals to the same value to turn it off. Untappd caches its pages
-for hours, so every request adds a unique query string to get a fresh page.
+midnight. Set both intervals to the same value to turn it off.
 
-### Session cookie (optional)
+### Session cookie
 
 Untappd's login page uses a CAPTCHA, so the integration cannot sign in for you. Instead:
 
 1. Sign in to untappd.com in your browser.
-2. Open developer tools → **Network**, reload, and click any `untappd.com` request.
-3. Copy the **`Cookie`** request header value and paste it into the setup form. If
-   requests get blocked, paste your browser's `User-Agent` header too.
+2. Open the developer tools → **Network**, reload the page and select any `untappd.com`
+   request.
+3. Copy the value of the **`Cookie`** request header and paste it into the setup form. If
+   requests get blocked, also paste the value of your browser's `User-Agent` header.
 
-When the cookie expires, Home Assistant shows a **Repair / re-authentication** prompt
-where you paste a fresh one. The cookie is stored in your Home Assistant config, so treat
-that config like a password store. The beer-history page of the configured username is read
-with your session, so what you get depends on what Untappd shows your account for that user.
-It has only been tried with the signed-in user's own history.
+When the cookie expires, Home Assistant shows a **re-authentication** prompt where you
+paste a fresh one. The cookie is stored in your Home Assistant configuration, so protect
+that configuration like a password store.
 
-> This uses the website's own pages with your own session. It is more likely to run
-> against Untappd's terms than the public-profile mode and can break whenever the site
-> changes. Use it at your own risk.
+> The cookie mode reads the website's own pages with your session. It is more likely to go
+> against Untappd's terms than the public-profile mode. The beer-history page of the
+> configured username is read with your session, so what you get depends on what Untappd
+> shows your account for that user. It has only been tried with the signed-in user's own
+> history. Use it at your own risk.
 
-### Multiple users
+## Entities
 
-Add the integration once per username (Devices & Services → Untappd → **Add entry**).
-Each user gets their own device, sensors, event entity and update interval. Every profile
-must be public, and each one is a separate request to Untappd, so keep intervals gentle.
+Each username is one device, **Untappd &lt;username&gt;**. Entity IDs follow that name, for
+example `sensor.untappd_<username>_total_check_ins`.
 
-## Automation example
+### Public profile
+
+| Entity | Description |
+| --- | --- |
+| **Total check-ins** | All-time check-ins. |
+| **Unique beers** | Distinct beers. |
+| **Badges** | Badges earned. |
+| **Friends** | Friend count. |
+| **Last check-in** | Time of the last check-in. Attributes: beer, brewery, rating, venue, comment, links and the beer label as picture. |
+| **Last beer** | Name of the last beer checked in. |
+| **Last rating** | Rating of the last check-in. |
+| **Recent check-in 1** to **5** | "Beer by Brewery" for each of the 5 latest check-ins, with the same attributes as *Last check-in*. |
+| **Check-in** (event) | Fires `new_checkin` for each new check-in. See [Events](#events). |
+
+### Beer history (needs a session cookie)
+
+| Entity | Description |
+| --- | --- |
+| **Average rating** / **Average global rating** | Your mean rating, and the community mean for the same beers. |
+| **Rated beers** | Beers you rated. Attribute: the rating distribution. |
+| **Average ABV** / **Average IBU** | Means over your beer history. |
+| **Unique breweries** / **Unique styles** | Distinct counts. |
+| **Top style** / **Top brewery** | The most checked-in. Attribute: the top 10. |
+| **Highest rated beer** | Attribute: your top 5. |
+| **Strongest beer** | The highest ABV. |
+| **New beers this year** / **New beers last 30 days** | Beers first checked in during the period. |
+
+These sensors stay empty until the first full sync finishes, which takes about 1 to 2
+minutes for most histories.
+
+## Events
+
+The **Check-in** event entity fires `new_checkin` once per new check-in, oldest first.
+The event data is also on the entity's attributes:
+
+| Field | Example | Description |
+| --- | --- | --- |
+| `checkin_id` | `1498273645` | Untappd's ID of the check-in. |
+| `beer` | `Tripel Karmeliet` | The beer. |
+| `brewery` | `Brouwerij Bosteels` | The brewery. |
+| `rating` | `4.25` | Your rating, empty when not rated. |
+| `venue` | `Café de Dyck` | The venue, empty when none. |
+| `comment` | `Great on tap` | The comment, empty when none. |
+| `url` | `https://untappd.com/user/…/checkin/…` | Link to the check-in. |
+
+## Examples
+
+Notify on every new check-in:
 
 ```yaml
 triggers:
@@ -114,19 +200,70 @@ actions:
         ({{ trigger.to_state.attributes.rating }}★)
 ```
 
-## Limitations
+Show the recent check-ins with their beer labels on a dashboard:
 
-- The profile page lists only the 5 most recent check-ins, so more than 5 between polls
-  means missed events.
-- The beer-history sync reads at most 200 pages (5,000 beers).
-- It reads the public profile of whatever username you enter, so you can add friends or anyone
-  else with a public profile. Private profiles cannot be read.
+```yaml
+type: entities
+title: Recent check-ins
+entities:
+  - sensor.untappd_<username>_recent_check_in_1
+  - sensor.untappd_<username>_recent_check_in_2
+  - sensor.untappd_<username>_recent_check_in_3
+  - sensor.untappd_<username>_recent_check_in_4
+  - sensor.untappd_<username>_recent_check_in_5
+```
+
+Count check-ins per week with a **Utility meter** helper: use **Total check-ins** as the
+input sensor and set the meter cycle to **Weekly**.
+
+## Tips and troubleshooting
+
+- **"The profile could not be read".** The profile is private, or Untappd changed its page.
+  Private profiles cannot be read.
+- **A check-in event was missed.** The profile page lists only the 5 latest check-ins, so
+  more than 5 check-ins between two updates means the older ones never fire. A shorter
+  happy-hour interval helps.
+- **Beer-history sensors stay empty.** The first sync takes 1 to 2 minutes. If they stay
+  empty, the cookie may have expired; Home Assistant then shows a re-authentication prompt.
+- **"Untappd may be blocking the request".** Paste your browser's `User-Agent` together
+  with the cookie.
+- **Very large histories.** The sync reads at most 200 pages, so the beer-history
+  statistics cover the latest 5,000 beers.
 
 ## Diagnostics
 
-Devices & Services → Untappd → ⋮ → **Download diagnostics** gives the parsed stats, the
-last check-in and the update status. The username and cookie are left out.
+**Settings → Devices & services → Untappd → ⋮ → Download diagnostics** gives the parsed
+stats, the last check-in and the update status. The username and cookie are left out.
+
+## Development
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/pytest
+```
+
+`parser.py`, `beers.py` and `schedule.py` have no Home Assistant imports, so their tests
+run on plain Python against saved pages in `tests/fixtures`. CI runs the same checks plus
+[hassfest](https://developers.home-assistant.io/blog/2020/04/16/hassfest/) and the HACS
+validation on every push and pull request.
+
+### Releases
+
+Every pull request is squash merged into `main`, and every merge makes a release with a
+new [semantic version](https://semver.org/). The pull request title picks the version, in
+the [Conventional Commits](https://www.conventionalcommits.org/) form:
+
+| Title | Version | Example |
+| --- | --- | --- |
+| `feat!: ...` or a `BREAKING CHANGE:` line | major | 1.0.0 → 2.0.0 |
+| `feat: ...` | minor | 1.0.0 → 1.1.0 |
+| `fix: ...`, `docs: ...`, `ci: ...` or any other type | patch | 1.0.0 → 1.0.1 |
+
+A check rejects titles that do not have this form. The release workflow writes the version
+into the manifest of the release zip.
 
 ## License
 
-MIT
+[MIT](LICENSE)
