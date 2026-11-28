@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-11-28
+
+### Changed
+- First stable release. Entities, options and the event are the same as in 0.1.5; nothing needs to change in your setup.
+
+## [0.1.5] - 2026-11-28
+
+### Changed
+- New brand icon: a pint glass with a check-in badge.
+- README matches the code: happy-hour options, cache bypass, beer-history page cap, diagnostics and the minimum Home Assistant version.
+
+## [0.1.4] - 2026-11-28
+
+### Changed
+- Repository aligned with the baseline: protected main, automatic release with a version tag on every merge.
+
 ## [0.1.3] - 2026-10-28
 
 ### Added
