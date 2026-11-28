@@ -1,5 +1,7 @@
 {
   "name": "Untappd",
   "render_readme": true,
+  "zip_release": true,
+  "filename": "untappd.zip",
   "homeassistant": "2024.11.0"
 }

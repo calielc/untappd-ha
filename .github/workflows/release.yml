@@ -1,25 +1,72 @@
 name: Release
 
+# Each merge into main makes a release with a new version and a tag v<version>.
+# The squash-merged pull request title picks the version (see .github/scripts/next_version.py):
+#   "feat!: ..." or a "BREAKING CHANGE:" line -> major, "feat: ..." -> minor, any other type -> patch.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
 
 permissions:
   contents: write
 
+# Releases are made one at a time, in order. A running release is never stopped half way.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  zip:
+  release:
+    name: Make the release
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - name: Check manifest version matches the tag
-        run: |
-          version=$(python3 -c "import json;print(json.load(open('custom_components/untappd/manifest.json'))['version'])")
-          [ "v$version" = "${{ github.event.release.tag_name }}" ] || [ "$version" = "${{ github.event.release.tag_name }}" ] \
-            || { echo "manifest version $version does not match tag ${{ github.event.release.tag_name }}"; exit 1; }
-      - name: Zip integration
-        run: cd custom_components/untappd && zip -r ../../untappd.zip .
-      - name: Upload asset
+        with:
+          # The full history and the tags, to find the last release and the commits after it.
+          fetch-depth: 0
+
+      - name: Choose the version
+        id: next
+        run: python3 .github/scripts/next_version.py | tee -a "${GITHUB_OUTPUT}"
+
+      - name: Write the release notes
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" untappd.zip --clobber
+          PREVIOUS: ${{ steps.next.outputs.previous }}
+        run: |
+          range="${PREVIOUS:+${PREVIOUS}..}HEAD"
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --pretty='- %s' "${range}"
+          } > notes.md
+          cat notes.md
+
+      # HACS installs this zip. The manifest in it has the version of the release.
+      - name: Build the zip
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          python3 - <<'STAMP'
+          import json, os
+          path = "custom_components/untappd/manifest.json"
+          manifest = json.load(open(path))
+          manifest["version"] = os.environ["VERSION"]
+          with open(path, "w") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          STAMP
+          cd custom_components/untappd
+          zip -r ../../untappd.zip . -x '__pycache__/*'
+
+      # GitHub makes the tag v<version> on the commit of this run.
+      - name: Create the release
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" untappd.zip \
+            --target "${GITHUB_SHA}" \
+            --title "v${VERSION}" \
+            --notes-file notes.md \
+            --latest
