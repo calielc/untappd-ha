@@ -1,14 +1,14 @@
 # Untappd for Home Assistant
 
-Shows your [Untappd](https://untappd.com) stats and latest check-in in Home Assistant.
+Shows [Untappd](https://untappd.com) profile stats and recent check-ins in Home Assistant,
+and fires an event for every new check-in.
 
 Untappd no longer gives out public API access without a commercial agreement, so this
 integration reads your **public profile page** (`untappd.com/user/<username>`). No login
 or credentials are needed.
 
 > **Heads up:** this scrapes a web page. It can break if Untappd changes its HTML, and it
-> may go against Untappd's terms of service. Use it for your own account at a low polling
-> rate. This project is not affiliated with Untappd.
+> may go against Untappd's terms of service. Keep the polling rate low. This project is not affiliated with Untappd.
 
 ## Entities
 
@@ -55,11 +55,24 @@ Copy `custom_components/untappd` into your config's `custom_components` folder a
 
 ## Setup
 
-Settings → Devices & Services → **Add Integration** → **Untappd**, then enter your
-username. Your profile must be public.
+Requires Home Assistant 2024.11 or newer.
 
-The update interval defaults to 30 minutes (minimum 15). Change it in the integration's
-options.
+Settings → Devices & Services → **Add Integration** → **Untappd**, then enter the
+username. The profile must be public.
+
+### Update interval and happy hour
+
+Set these in the integration's options:
+
+| Option | Default |
+| --- | --- |
+| Update interval | 30 minutes (15 to 1440) |
+| Happy-hour update interval | 15 minutes (15 to 1440) |
+| Happy hour | 17:00 to 01:00 |
+
+The happy-hour interval applies only inside the happy-hour window, which may cross
+midnight. Set both intervals to the same value to turn it off. Untappd caches its pages
+for hours, so every request adds a unique query string to get a fresh page.
 
 ### Session cookie (optional)
 
@@ -91,7 +104,7 @@ must be public, and each one is a separate request to Untappd, so keep intervals
 ```yaml
 triggers:
   - trigger: state
-    entity_id: event.untappd_caliel_check_in
+    entity_id: event.untappd_<username>_check_in
 actions:
   - action: notify.notify
     data:
@@ -105,8 +118,14 @@ actions:
 
 - The profile page lists only the 5 most recent check-ins, so more than 5 between polls
   means missed events.
+- The beer-history sync reads at most 200 pages (5,000 beers).
 - It reads the public profile of whatever username you enter, so you can add friends or anyone
   else with a public profile. Private profiles cannot be read.
+
+## Diagnostics
+
+Devices & Services → Untappd → ⋮ → **Download diagnostics** gives the parsed stats, the
+last check-in and the update status. The username and cookie are left out.
 
 ## License
 
