@@ -243,7 +243,8 @@ input sensor and set the meter cycle to **Weekly**.
 ## Diagnostics
 
 **Settings → Devices & services → Untappd → ⋮ → Download diagnostics** gives the parsed
-stats, the last check-in and the update status. The username and cookie are left out.
+stats, the last check-in and the update status. The username, the cookie and the check-in's
+link, venue and comment are left out.
 
 ## Development
 

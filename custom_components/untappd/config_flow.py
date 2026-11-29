@@ -10,7 +10,7 @@ from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TimeSelector
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType, TimeSelector
 
 from .const import (
     CONF_COOKIE,
@@ -29,7 +29,8 @@ from .const import (
 )
 from .coordinator import async_fetch_beer_page, async_fetch_profile
 
-_MULTILINE = TextSelector(TextSelectorConfig(multiline=True))
+# The cookie is a login credential, so it is typed in a password box and never shown on screen.
+_COOKIE = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
 def _clean_cookie(value: str | None) -> str | None:
@@ -86,7 +87,7 @@ class UntappdConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_USERNAME, default=user_input.get(CONF_USERNAME, vol.UNDEFINED)): str,
-                    vol.Optional(CONF_COOKIE): _MULTILINE,
+                    vol.Optional(CONF_COOKIE): _COOKIE,
                     vol.Optional(CONF_USER_AGENT): str,
                 }
             ),
@@ -114,7 +115,7 @@ class UntappdConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_COOKIE): _MULTILINE, vol.Optional(CONF_USER_AGENT): str}),
+            data_schema=vol.Schema({vol.Required(CONF_COOKIE): _COOKIE, vol.Optional(CONF_USER_AGENT): str}),
             description_placeholders={"username": entry.data[CONF_USERNAME]},
             errors=errors,
         )
