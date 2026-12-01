@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
+from urllib.parse import quote
 
 from .const import BASE_URL
 
@@ -56,7 +57,7 @@ def profile_url(username: str, cache_buster: int | None = None) -> str:
     Untappd serves it through a CDN cache of up to 4 hours; a unique query string
     makes each poll read a fresh copy, so new check-ins show within one update interval.
     """
-    url = f"{BASE_URL}/user/{username}"
+    url = f"{BASE_URL}/user/{quote(username, safe='')}"
     return f"{url}?cb={cache_buster}" if cache_buster is not None else url
 
 

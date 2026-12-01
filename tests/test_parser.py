@@ -62,7 +62,7 @@ def test_checkin_without_venue_comment_or_rating() -> None:
 
 
 def test_page_without_stats_raises() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="No profile stats found"):
         parser.parse_profile("<html><body>Private profile</body></html>", "testuser")
 
 

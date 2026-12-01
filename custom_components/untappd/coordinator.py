@@ -7,6 +7,7 @@ import logging
 import time
 from datetime import datetime, timedelta
 from datetime import time as dtime
+from urllib.parse import quote
 
 from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
@@ -81,9 +82,9 @@ async def async_fetch_beer_page(
 ) -> list[Beer]:
     """Fetch one page (25 beers) of the logged-in beer history, newest first."""
     if offset:
-        url = f"{BASE_URL}/profile/more_beer/{username}/{offset}?sort=date"
+        url = f"{BASE_URL}/profile/more_beer/{quote(username, safe='')}/{offset}?sort=date"
     else:
-        url = f"{BASE_URL}/user/{username}/beers?sort=date"
+        url = f"{BASE_URL}/user/{quote(username, safe='')}/beers?sort=date"
     html = await async_fetch_html(hass, url, cookie=cookie, user_agent=user_agent or BROWSER_USER_AGENT)
     beers = parse_beers(html)
     if not offset and not beers and "beer-item" not in html:

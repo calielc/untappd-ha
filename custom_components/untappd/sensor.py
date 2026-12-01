@@ -30,7 +30,6 @@ RECENT_CHECKINS = 5
 class UntappdSensorDescription(SensorEntityDescription):
     value_fn: Callable[[ProfileData], Any]
     attrs_fn: Callable[[ProfileData], dict[str, Any]] | None = None
-    requires_cookie: bool = False
     placeholders: dict[str, str] = field(default_factory=dict)
 
 
@@ -154,7 +153,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         icon="mdi:star-half-full",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
-        requires_cookie=True,
         value_fn=_beer("average_rating"),
         attrs_fn=_beer_attrs("rating_distribution"),
     ),
@@ -164,7 +162,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         icon="mdi:star-outline",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
-        requires_cookie=True,
         value_fn=_beer("average_global_rating"),
     ),
     UntappdSensorDescription(
@@ -172,7 +169,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         translation_key="rated_beers",
         icon="mdi:star-check",
         state_class=SensorStateClass.TOTAL,
-        requires_cookie=True,
         value_fn=_beer("rated_beers"),
     ),
     UntappdSensorDescription(
@@ -182,7 +178,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         native_unit_of_measurement="%",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        requires_cookie=True,
         value_fn=_beer("average_abv"),
     ),
     UntappdSensorDescription(
@@ -191,7 +186,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         icon="mdi:leaf",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
-        requires_cookie=True,
         value_fn=_beer("average_ibu"),
     ),
     UntappdSensorDescription(
@@ -199,7 +193,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         translation_key="unique_breweries",
         icon="mdi:factory",
         state_class=SensorStateClass.TOTAL,
-        requires_cookie=True,
         value_fn=_beer("unique_breweries"),
     ),
     UntappdSensorDescription(
@@ -207,7 +200,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         translation_key="unique_styles",
         icon="mdi:shape",
         state_class=SensorStateClass.TOTAL,
-        requires_cookie=True,
         value_fn=_beer("unique_styles"),
         attrs_fn=_beer_attrs("unique_substyles"),
     ),
@@ -215,7 +207,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         key="top_style",
         translation_key="top_style",
         icon="mdi:podium-gold",
-        requires_cookie=True,
         value_fn=_beer("top_style"),
         attrs_fn=_beer_attrs("top_styles"),
     ),
@@ -223,7 +214,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         key="top_brewery",
         translation_key="top_brewery",
         icon="mdi:podium",
-        requires_cookie=True,
         value_fn=_beer("top_brewery"),
         attrs_fn=_beer_attrs("top_breweries"),
     ),
@@ -231,7 +221,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         key="highest_rated",
         translation_key="highest_rated",
         icon="mdi:trophy",
-        requires_cookie=True,
         value_fn=_beer("highest_rated"),
         attrs_fn=_beer_attrs("highest_rated_beers"),
     ),
@@ -239,7 +228,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         key="strongest_beer",
         translation_key="strongest_beer",
         icon="mdi:flash",
-        requires_cookie=True,
         value_fn=_beer("strongest_beer"),
         attrs_fn=_beer_attrs("strongest_beer_details"),
     ),
@@ -248,7 +236,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         translation_key="beers_this_year",
         icon="mdi:calendar",
         state_class=SensorStateClass.TOTAL,
-        requires_cookie=True,
         value_fn=_beer("beers_this_year"),
     ),
     UntappdSensorDescription(
@@ -256,7 +243,6 @@ BEER_SENSORS: tuple[UntappdSensorDescription, ...] = (
         translation_key="beers_last_30_days",
         icon="mdi:calendar-month",
         state_class=SensorStateClass.MEASUREMENT,
-        requires_cookie=True,
         value_fn=_beer("beers_last_30_days"),
     ),
 )
