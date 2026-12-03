@@ -33,6 +33,11 @@ BACKOFF_DEFAULT = 3600
 BACKOFF_MIN = 900
 BACKOFF_MAX = 21600
 
+# Read the newest beer page at least this often, even when the check-in total did not move,
+# so an expired cookie is noticed. An incomplete full sync waits this long before trying again.
+BEER_PAGE_MAX_AGE = timedelta(hours=6)
+SYNC_RETRY_INTERVAL = timedelta(hours=6)
+
 # Poll faster in the evening, when check-ins usually happen.
 CONF_HAPPY_INTERVAL = "happy_hour_interval"
 CONF_HAPPY_START = "happy_hour_start"

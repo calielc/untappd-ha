@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,7 @@ async def test_full_sync_matching_the_profile_replaces_the_library(
 
     assert len(coordinator._beers) == 3
     assert coordinator._last_full_sync is not None
+    assert coordinator._last_total is None  # the newest page is read again on the next poll
 
 
 async def test_newest_beer_page_is_only_read_when_the_total_changed(
@@ -176,7 +178,7 @@ async def test_rate_limit_stops_further_requests(hass: HomeAssistant, aioclient_
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
     requests = aioclient_mock.call_count
-    with pytest.raises(UpdateFailed, match="Backing off"):
+    with pytest.raises(UpdateFailed, match="backing off"):
         await coordinator._async_update_data()
 
     assert aioclient_mock.call_count == requests  # nothing was sent while backing off
@@ -205,3 +207,50 @@ async def test_failed_full_sync_resumes_where_it_stopped(hass: HomeAssistant, mo
     assert offsets == [0, 2, 2, 3]
     assert len(coordinator._beers) == 3
     assert coordinator._sync_beers == {}
+
+
+async def test_rate_limit_on_beer_page_keeps_the_sensors_available(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(PROFILE_URL, text=PROFILE_HTML)
+    aioclient_mock.get(FIRST_PAGE_URL, status=429)
+    coordinator = _make_coordinator(hass, cookie="a=b")
+
+    await coordinator.async_refresh()
+    requests = aioclient_mock.call_count
+    await coordinator.async_refresh()  # backing off: nothing is sent, the last data stays
+
+    assert coordinator.last_update_success
+    assert coordinator.data.stats["total"] == 1321
+    assert aioclient_mock.call_count == requests
+
+
+async def test_newest_beer_page_is_read_again_after_some_hours(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(PROFILE_URL, text=PROFILE_HTML)
+    aioclient_mock.get(FIRST_PAGE_URL, text=BEERS_HTML)
+    coordinator = _make_coordinator(hass, cookie="a=b")
+    coordinator._last_full_sync = coordinator_module.dt_util.utcnow()
+    await coordinator._async_update_data()
+
+    coordinator._last_page_read -= timedelta(hours=7)  # same total, but the last read is old
+    await coordinator._async_update_data()
+
+    assert sum(1 for call in aioclient_mock.mock_calls if "/beers" in str(call[1])) == 2
+
+
+async def test_incomplete_full_sync_waits_before_trying_again(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(coordinator_module, "PAGE_DELAY", 0)
+    aioclient_mock.get(PROFILE_URL, text=PROFILE_HTML)
+    aioclient_mock.get(FIRST_PAGE_URL, text=BEERS_HTML)
+    aioclient_mock.get(NEXT_PAGE_URL, text="<html></html>")
+    coordinator = _make_coordinator(hass, cookie="a=b")
+
+    await coordinator._async_full_sync(expected=1227)
+    assert coordinator._sync_not_before is not None
+    await coordinator._async_update_data()  # stale, but cooling down: no new walk
+
+    assert not coordinator._syncing

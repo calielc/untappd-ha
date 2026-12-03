@@ -24,6 +24,7 @@ from .const import (
     BACKOFF_MAX,
     BACKOFF_MIN,
     BASE_URL,
+    BEER_PAGE_MAX_AGE,
     BROWSER_USER_AGENT,
     CONF_COOKIE,
     CONF_HAPPY_END,
@@ -40,6 +41,7 @@ from .const import (
     FULL_SYNC_INTERVAL,
     MAX_PAGES,
     PAGE_DELAY,
+    SYNC_RETRY_INTERVAL,
     USER_AGENT,
 )
 from .parser import ProfileData, parse_profile, profile_url
@@ -141,6 +143,8 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
         self._last_full_sync: datetime | None = None
         self._syncing = False
         self._last_total: int | None = None  # check-in total when the newest beer page was last read
+        self._last_page_read: datetime | None = None
+        self._sync_not_before: datetime | None = None  # set after an incomplete full sync
         self._backoff_until: datetime | None = None
         self._sync_beers: dict[str, Beer] = {}  # pages of an unfinished full sync, resumed on the next try
         self._sync_offset = 0
@@ -172,13 +176,14 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
     async def _async_update_data(self) -> ProfileData:
         # The next refresh is scheduled after this one, using the interval set here.
         self.update_interval = timedelta(minutes=self._current_minutes())
+        # While Untappd rate-limits us, send nothing and keep showing the last data.
         if self._backing_off():
-            raise UpdateFailed(f"Backing off after an Untappd rate limit until {self._backoff_until}")
+            return self._data_or_fail(f"backing off until {self._backoff_until}")
         try:
             data = await async_fetch_profile(self.hass, self.username)
         except RateLimitedError as err:
             self._start_backoff(err)
-            raise UpdateFailed(f"Untappd rate limit: {err}") from err
+            return self._data_or_fail(f"Untappd rate limit: {err}")
         except (ClientError, TimeoutError, ValueError) as err:
             raise UpdateFailed(f"Could not read Untappd data: {err}") from err
         if self.cookie:
@@ -193,6 +198,11 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
                 self._apply_stats(data)
         return data
 
+    def _data_or_fail(self, reason: str) -> ProfileData:
+        if self.data is None:
+            raise UpdateFailed(reason)
+        return self.data
+
     def _backing_off(self) -> bool:
         return self._backoff_until is not None and dt_util.utcnow() < self._backoff_until
 
@@ -205,15 +215,20 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
     async def _async_refresh_beers(self, data: ProfileData) -> None:
         # The newest page keeps recent beers current between full syncs. It only needs reading when the
         # check-in total moved; a rating edited on an old beer waits for the next full sync.
+        # It is also read every few hours regardless, so an expired cookie is noticed.
+        now = dt_util.utcnow()
         total = data.stats.get("total")
-        if total is None or total != self._last_total or not self._beers:
+        page_old = self._last_page_read is None or now - self._last_page_read > BEER_PAGE_MAX_AGE
+        if total is None or total != self._last_total or not self._beers or page_old:
             for beer in await async_fetch_beer_page(self.hass, self.username, self.cookie, self.user_agent):
                 self._beers[beer.bid] = beer
             self._last_total = total
+            self._last_page_read = now
         self._apply_stats(data)
 
-        stale = self._last_full_sync is None or dt_util.utcnow() - self._last_full_sync > FULL_SYNC_INTERVAL
-        if stale and not self._syncing and not self._backing_off():
+        stale = self._last_full_sync is None or now - self._last_full_sync > FULL_SYNC_INTERVAL
+        cooling_down = self._sync_not_before is not None and now < self._sync_not_before
+        if stale and not cooling_down and not self._syncing and not self._backing_off():
             self._syncing = True
             self.config_entry.async_create_background_task(
                 self.hass, self._async_full_sync(self._expected_beers(data)), name=f"untappd full sync {self.username}"
@@ -241,6 +256,8 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
         try:
             beers = self._sync_beers
             for _ in range(MAX_PAGES):
+                if self._backing_off():
+                    return  # keep the pages read so far and continue after the backoff
                 page = await async_fetch_beer_page(
                     self.hass, self.username, self.cookie, self.user_agent, self._sync_offset
                 )
@@ -258,9 +275,12 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
                     len(beers),
                     expected,
                 )
+                self._sync_not_before = dt_util.utcnow() + SYNC_RETRY_INTERVAL
                 return
             self._beers = beers
             self._last_full_sync = dt_util.utcnow()
+            self._sync_not_before = None
+            self._last_total = None  # re-read the newest page, for beers checked in during the walk
             await self._store.async_save(
                 {"synced": self._last_full_sync.isoformat(), "beers": [beer_to_dict(b) for b in beers.values()]}
             )
