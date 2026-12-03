@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime, timedelta
 from html import unescape
 
@@ -20,7 +20,6 @@ _GLOBAL_RE = re.compile(r"Global Rating \(([\d.]+)\)")
 _ABV_RE = re.compile(r"([\d.]+)%\s*ABV")
 _IBU_RE = re.compile(r"(\d+)\s*IBU")
 _FIRST_RE = re.compile(r"First:.*?<abbr[^>]*>([\d/]+)</abbr>", re.S)
-_RECENT_RE = re.compile(r"Recent:.*?<abbr[^>]*>([\d/]+)</abbr>", re.S)
 _TOTAL_RE = re.compile(r"Total:\s*(\d+)")
 _TAG_RE = re.compile(r"<[^>]+>")
 
@@ -38,7 +37,6 @@ class Beer:
     abv: float | None = None
     ibu: int | None = None
     first: date | None = None
-    recent: date | None = None
     total: int | None = None
     url: str | None = None
 
@@ -79,12 +77,21 @@ def parse_beers(html: str) -> list[Beer]:
             beer.ibu = int(m.group(1))
         if m := _FIRST_RE.search(block):
             beer.first = _date(m.group(1))
-        if m := _RECENT_RE.search(block):
-            beer.recent = _date(m.group(1))
         if m := _TOTAL_RE.search(_TAG_RE.sub(" ", block)):
             beer.total = int(m.group(1))
         beers.append(beer)
     return beers
+
+
+# A walk that ends with fewer beers than this share of the profile's unique-beer count was cut short.
+COMPLETE_RATIO = 0.95
+
+
+def library_is_complete(found: int, expected: int | None) -> bool:
+    """True when a full walk of the beer history found (nearly) as many beers as the profile reports."""
+    if not found:
+        return False
+    return expected is None or found >= expected * COMPLETE_RATIO
 
 
 def _top(counter: Counter[str], n: int = 10) -> list[dict[str, int | str]]:
@@ -139,14 +146,14 @@ def compute_stats(beers: Iterable[Beer], today: date | None = None) -> dict[str,
 def beer_to_dict(beer: Beer) -> dict[str, object]:
     """JSON-friendly form for the on-disk cache."""
     data = asdict(beer)
-    for key in ("first", "recent"):
-        data[key] = data[key].isoformat() if data[key] else None
+    data["first"] = data["first"].isoformat() if data["first"] else None
     return data
 
 
 def beer_from_dict(data: dict[str, object]) -> Beer:
-    data = dict(data)
-    for key in ("first", "recent"):
-        value = data.get(key)
-        data[key] = date.fromisoformat(value) if isinstance(value, str) else None
+    """Inverse of beer_to_dict. Keys that Beer no longer has are ignored, so old caches keep loading."""
+    known = {f.name for f in fields(Beer)}
+    data = {key: value for key, value in data.items() if key in known}
+    value = data.get("first")
+    data["first"] = date.fromisoformat(value) if isinstance(value, str) else None
     return Beer(**data)  # type: ignore[arg-type]

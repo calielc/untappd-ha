@@ -64,7 +64,9 @@
    not fire, so a restart never replays old ones.
 3. **Beer history (with a cookie).** The signed-in beer-history pages are read 25 beers at
    a time, 1.5 seconds apart. The history is cached on disk, the newest page is read on
-   every update, and the full history is read again once a day.
+   every update only when your check-in total changed, and the full history is read again once a week.
+   If Untappd answers 403 or 429, the integration stops all requests for 15 minutes to 6 hours
+   (it follows the `Retry-After` header when there is one).
 
 ## Requirements
 

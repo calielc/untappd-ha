@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from datetime import time as dtime
 from urllib.parse import quote
 
-from aiohttp import ClientError
+from aiohttp import ClientError, ClientTimeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -18,8 +18,11 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .beers import Beer, beer_from_dict, beer_to_dict, compute_stats, parse_beers
+from .beers import Beer, beer_from_dict, beer_to_dict, compute_stats, library_is_complete, parse_beers
 from .const import (
+    BACKOFF_DEFAULT,
+    BACKOFF_MAX,
+    BACKOFF_MIN,
     BASE_URL,
     BROWSER_USER_AGENT,
     CONF_COOKIE,
@@ -45,6 +48,23 @@ from .schedule import pick_interval_minutes
 _LOGGER = logging.getLogger(__name__)
 
 _REDIRECTS = (301, 302, 303, 307, 308)
+_RATE_LIMITED = (403, 429)
+_TIMEOUT = ClientTimeout(total=30)
+
+
+class RateLimitedError(ValueError):
+    """Untappd answered 403 or 429: stop sending requests for retry_after seconds."""
+
+    def __init__(self, status: int, retry_after: int) -> None:
+        super().__init__(f"rate_limited:{status}")
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(header: str | None) -> int:
+    """Seconds to back off, from a Retry-After header in seconds, kept within sane bounds."""
+    if header and header.strip().isdigit():
+        return max(BACKOFF_MIN, min(int(header), BACKOFF_MAX))
+    return BACKOFF_DEFAULT
 
 
 async def async_fetch_html(
@@ -52,7 +72,8 @@ async def async_fetch_html(
 ) -> str:
     """GET a page.
 
-    Raises ValueError for 404 or an unexpected redirect, ConfigEntryAuthFailed when a
+    Raises RateLimitedError (a ValueError) for 403 or 429, ValueError for 404 or an unexpected
+    redirect, ConfigEntryAuthFailed when a
     cookie was sent but Untappd sends us to the login page, and ClientError/TimeoutError
     for network problems.
     """
@@ -60,13 +81,15 @@ async def async_fetch_html(
     if cookie:
         headers["Cookie"] = cookie
     session = async_get_clientsession(hass)
-    async with session.get(url, headers=headers, timeout=30, allow_redirects=False) as resp:
+    async with session.get(url, headers=headers, timeout=_TIMEOUT, allow_redirects=False) as resp:
         if resp.status in _REDIRECTS:
-            if "/login" in resp.headers.get("Location", ""):
+            if cookie and "/login" in resp.headers.get("Location", ""):
                 raise ConfigEntryAuthFailed("Untappd session cookie is missing or expired")
             raise ValueError(f"unexpected_redirect:{resp.status}")
         if resp.status == 404:
             raise ValueError("user_not_found")
+        if resp.status in _RATE_LIMITED:
+            raise RateLimitedError(resp.status, _retry_after_seconds(resp.headers.get("Retry-After")))
         resp.raise_for_status()
         return await resp.text()
 
@@ -117,6 +140,10 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
         self._beers: dict[str, Beer] = {}
         self._last_full_sync: datetime | None = None
         self._syncing = False
+        self._last_total: int | None = None  # check-in total when the newest beer page was last read
+        self._backoff_until: datetime | None = None
+        self._sync_beers: dict[str, Beer] = {}  # pages of an unfinished full sync, resumed on the next try
+        self._sync_offset = 0
         self._store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{self.username.lower()}.beers")
 
     def _current_minutes(self) -> int:
@@ -132,54 +159,105 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
         stored = await self._store.async_load()
         if not stored:
             return
-        self._beers = {b["bid"]: beer_from_dict(b) for b in stored.get("beers", [])}
-        if synced := stored.get("synced"):
-            self._last_full_sync = dt_util.parse_datetime(synced)
+        try:
+            self._beers = {b["bid"]: beer_from_dict(b) for b in stored.get("beers", [])}
+            if synced := stored.get("synced"):
+                self._last_full_sync = dt_util.parse_datetime(synced)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            # A damaged cache must not stop the integration: start empty and sync again.
+            _LOGGER.warning("Untappd beer cache for %s is unreadable, starting a new full sync", self.username)
+            self._beers = {}
+            self._last_full_sync = None
 
     async def _async_update_data(self) -> ProfileData:
         # The next refresh is scheduled after this one, using the interval set here.
         self.update_interval = timedelta(minutes=self._current_minutes())
+        if self._backing_off():
+            raise UpdateFailed(f"Backing off after an Untappd rate limit until {self._backoff_until}")
         try:
             data = await async_fetch_profile(self.hass, self.username)
-            if self.cookie:
-                await self._async_refresh_beers(data)
-        except ConfigEntryAuthFailed:
-            raise
+        except RateLimitedError as err:
+            self._start_backoff(err)
+            raise UpdateFailed(f"Untappd rate limit: {err}") from err
         except (ClientError, TimeoutError, ValueError) as err:
             raise UpdateFailed(f"Could not read Untappd data: {err}") from err
+        if self.cookie:
+            # The beer history is a bonus: when it fails, the profile sensors and events keep working.
+            try:
+                await self._async_refresh_beers(data)
+            except RateLimitedError as err:
+                self._start_backoff(err)
+                self._apply_stats(data)
+            except (ClientError, TimeoutError, ValueError) as err:
+                _LOGGER.warning("Untappd beer history for %s could not be read: %s", self.username, err)
+                self._apply_stats(data)
         return data
 
+    def _backing_off(self) -> bool:
+        return self._backoff_until is not None and dt_util.utcnow() < self._backoff_until
+
+    def _start_backoff(self, err: RateLimitedError) -> None:
+        self._backoff_until = dt_util.utcnow() + timedelta(seconds=err.retry_after)
+        _LOGGER.warning(
+            "Untappd answered %s for %s; no requests until %s", err, self.username, self._backoff_until.isoformat()
+        )
+
     async def _async_refresh_beers(self, data: ProfileData) -> None:
-        # The newest page keeps recent beers current between full syncs.
-        for beer in await async_fetch_beer_page(self.hass, self.username, self.cookie, self.user_agent):
-            self._beers[beer.bid] = beer
+        # The newest page keeps recent beers current between full syncs. It only needs reading when the
+        # check-in total moved; a rating edited on an old beer waits for the next full sync.
+        total = data.stats.get("total")
+        if total is None or total != self._last_total or not self._beers:
+            for beer in await async_fetch_beer_page(self.hass, self.username, self.cookie, self.user_agent):
+                self._beers[beer.bid] = beer
+            self._last_total = total
         self._apply_stats(data)
 
         stale = self._last_full_sync is None or dt_util.utcnow() - self._last_full_sync > FULL_SYNC_INTERVAL
-        if stale and not self._syncing:
+        if stale and not self._syncing and not self._backing_off():
             self._syncing = True
             self.config_entry.async_create_background_task(
-                self.hass, self._async_full_sync(), name=f"untappd full sync {self.username}"
+                self.hass, self._async_full_sync(self._expected_beers(data)), name=f"untappd full sync {self.username}"
             )
+
+    @staticmethod
+    def _expected_beers(data: ProfileData) -> int | None:
+        """The unique-beer count of the profile, capped at what MAX_PAGES can reach."""
+        unique = data.stats.get("unique")
+        return None if unique is None else min(unique, MAX_PAGES * 25)
 
     def _apply_stats(self, data: ProfileData) -> None:
         # Stats from a partial library would be misleading, so wait for the first full sync.
         data.beer_stats = compute_stats(self._beers.values()) if self._last_full_sync else {}
 
-    async def _async_full_sync(self) -> None:
-        """Walk the whole beer history, politely."""
+    async def _async_full_sync(self, expected: int | None) -> None:
+        """Walk the whole beer history, politely.
+
+        The result replaces the library only when it holds about as many beers as the profile
+        reports (expected). A page that came back empty or unreadable halfway would otherwise
+        save a partial library and show wrong statistics for a week.
+
+        When a request fails, the pages read so far are kept and the next try continues from there.
+        """
         try:
-            beers: dict[str, Beer] = {}
-            offset = 0
+            beers = self._sync_beers
             for _ in range(MAX_PAGES):
-                page = await async_fetch_beer_page(self.hass, self.username, self.cookie, self.user_agent, offset)
+                page = await async_fetch_beer_page(
+                    self.hass, self.username, self.cookie, self.user_agent, self._sync_offset
+                )
                 if not page:
                     break
                 for beer in page:
                     beers[beer.bid] = beer
-                offset += len(page)
+                self._sync_offset += len(page)
                 await asyncio.sleep(PAGE_DELAY)
-            if not beers:
+            self._sync_beers, self._sync_offset = {}, 0
+            if not library_is_complete(len(beers), expected):
+                _LOGGER.warning(
+                    "Untappd full sync for %s found %d beers, the profile reports %s; keeping the old library",
+                    self.username,
+                    len(beers),
+                    expected,
+                )
                 return
             self._beers = beers
             self._last_full_sync = dt_util.utcnow()
@@ -192,6 +270,8 @@ class UntappdCoordinator(DataUpdateCoordinator[ProfileData]):
                 self.async_set_updated_data(self.data)
         except ConfigEntryAuthFailed:
             self.config_entry.async_start_reauth(self.hass)
+        except RateLimitedError as err:
+            self._start_backoff(err)
         except (ClientError, TimeoutError, ValueError) as err:
             _LOGGER.warning("Untappd full sync for %s failed, will retry: %s", self.username, err)
         finally:

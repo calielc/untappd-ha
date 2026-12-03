@@ -24,9 +24,14 @@ CONF_USER_AGENT = "user_agent"
 BROWSER_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 )
-FULL_SYNC_INTERVAL = timedelta(hours=24)
+FULL_SYNC_INTERVAL = timedelta(days=7)
 PAGE_DELAY = 1.5  # seconds between beer-history pages
 MAX_PAGES = 200
+
+# After a 403 or 429 from Untappd, stop all requests for a while (seconds).
+BACKOFF_DEFAULT = 3600
+BACKOFF_MIN = 900
+BACKOFF_MAX = 21600
 
 # Poll faster in the evening, when check-ins usually happen.
 CONF_HAPPY_INTERVAL = "happy_hour_interval"

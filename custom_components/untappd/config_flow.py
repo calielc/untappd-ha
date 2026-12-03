@@ -27,7 +27,7 @@ from .const import (
     DOMAIN,
     MIN_SCAN_INTERVAL,
 )
-from .coordinator import async_fetch_beer_page, async_fetch_profile
+from .coordinator import RateLimitedError, async_fetch_beer_page, async_fetch_profile
 
 # The cookie is a login credential, so it is typed in a password box and never shown on screen.
 _COOKIE = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
@@ -51,6 +51,8 @@ async def _validate(hass, username: str, cookie: str | None, user_agent: str | N
             await async_fetch_beer_page(hass, username, cookie, user_agent)
     except ConfigEntryAuthFailed:
         return "invalid_auth"
+    except RateLimitedError:
+        return "cannot_connect"
     except ValueError as err:
         if str(err) == "user_not_found":
             return "user_not_found"

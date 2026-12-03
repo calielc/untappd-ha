@@ -35,7 +35,6 @@ def test_parse_full_item() -> None:
     assert b.primary_style == "Stout"
     assert (b.rating, b.global_rating, b.abv, b.ibu, b.total) == (3.75, 3.8, 11.0, 80, 2)
     assert b.first == date(2026, 10, 17)
-    assert b.recent == date(2026, 10, 20)
     assert b.url == "https://untappd.com/b/example-dark-ale/111"
 
 
@@ -71,3 +70,23 @@ def test_stats_empty() -> None:
     s = beers.compute_stats([], today=TODAY)
     assert s["average_rating"] is None
     assert s["top_style"] is None
+
+
+def test_library_is_complete() -> None:
+    assert beers.library_is_complete(1227, 1227)
+    assert beers.library_is_complete(1200, 1227)  # a few beers may have been removed
+    assert not beers.library_is_complete(75, 1227)  # walk cut short
+    assert not beers.library_is_complete(0, None)
+    assert beers.library_is_complete(10, None)  # profile gave no count
+
+
+def test_beer_cache_round_trip() -> None:
+    original = beers.parse_beers(HTML)
+    restored = [beers.beer_from_dict(beers.beer_to_dict(b)) for b in original]
+    assert restored == original
+    assert beers.beer_to_dict(original[0])["first"] == "2026-10-17"
+
+
+def test_beer_from_dict_ignores_unknown_keys_and_missing_dates() -> None:
+    b = beers.beer_from_dict({"bid": "1", "name": "X", "first": None, "recent": "2026-10-20", "future_field": 5})
+    assert (b.bid, b.name, b.first) == ("1", "X", None)

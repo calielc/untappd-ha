@@ -76,3 +76,52 @@ def test_profile_without_checkins() -> None:
 def test_profile_url() -> None:
     assert parser.profile_url("testuser") == "https://untappd.com/user/testuser"
     assert parser.profile_url("testuser", 123) == "https://untappd.com/user/testuser?cb=123"
+
+
+def _item(checkin_id: str, extra: str = "", time: str = "Sat, 17 Oct 2026 21:05:51 +0000") -> str:
+    return (
+        f'<div class="item " id="checkin_{checkin_id}">'
+        f'<p class="text"><a href="/b/x/1">Beer {checkin_id}</a> by <a href="/B">Brewery</a></p>{extra}'
+        f'<a href="/c" class="time timezoner track-click">{time}</a></div>'
+    )
+
+
+def _page(*items: str, stats: str = '<span class="stat">5</span><span class="title">Total</span>') -> str:
+    return "<html><body>" + stats + "".join(items) + "</body></html>"
+
+
+def test_three_checkins_keep_their_own_fields() -> None:
+    page = _page(
+        _item("3", '<div class="caps" data-rating="5"></div>'),
+        _item("2"),
+        _item("1", '<div class="caps" data-rating="3.5"></div>'),
+    )
+    data = parser.parse_profile(page, "u")
+    assert [(c.checkin_id, c.beer, c.rating) for c in data.checkins] == [
+        ("3", "Beer 3", 5.0),
+        ("2", "Beer 2", None),
+        ("1", "Beer 1", 3.5),
+    ]
+
+
+def test_unparseable_time_gives_no_time() -> None:
+    data = parser.parse_profile(_page(_item("1", time="not a date")), "u")
+    assert data.checkins[0].checkin_time is None
+
+
+def test_stat_that_is_not_a_number_is_skipped() -> None:
+    stats = (
+        '<span class="stat">.</span><span class="title">Weird</span>'
+        '<span class="stat">7</span><span class="title">Total</span>'
+    )
+    assert parser.parse_profile(_page(stats=stats), "u").stats == {"total": 7}
+
+
+def test_comment_html_is_stripped() -> None:
+    comment = '<p class="comment-text">Great <b>beer</b> &amp; friends</p>'
+    data = parser.parse_profile(_page(_item("1", comment)), "u")
+    assert data.checkins[0].comment == "Great beer & friends"
+
+
+def test_profile_url_quotes_the_username() -> None:
+    assert parser.profile_url("a/b?c") == "https://untappd.com/user/a%2Fb%3Fc"
