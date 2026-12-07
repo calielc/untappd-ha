@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import UntappdCoordinator
 
-PLATFORMS = ["sensor", "event"]
+PLATFORMS = ["sensor", "event", "button", "number", "time"]
 
 type UntappdConfigEntry = ConfigEntry[UntappdCoordinator]
 

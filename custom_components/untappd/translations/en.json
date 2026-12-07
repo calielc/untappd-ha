@@ -68,6 +68,17 @@
       "beers_this_year": { "name": "New beers this year" },
       "beers_last_30_days": { "name": "New beers last 30 days" }
     },
+    "number": {
+      "update_interval": { "name": "Update interval" },
+      "happy_hour_interval": { "name": "Happy-hour update interval" }
+    },
+    "time": {
+      "happy_hour_start": { "name": "Happy hour starts" },
+      "happy_hour_end": { "name": "Happy hour ends" }
+    },
+    "button": {
+      "refresh": { "name": "Refresh" }
+    },
     "event": {
       "checkin": {
         "name": "Check-in",

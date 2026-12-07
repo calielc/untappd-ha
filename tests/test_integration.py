@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.untappd.const import CONF_COOKIE, CONF_USERNAME, DOMAIN
+from custom_components.untappd.const import CONF_COOKIE, CONF_HAPPY_INTERVAL, CONF_HAPPY_START, CONF_USERNAME, DOMAIN
 from custom_components.untappd.diagnostics import async_get_config_entry_diagnostics
 
 PROFILE_HTML = (Path(__file__).parent / "fixtures" / "profile.html").read_text(encoding="utf-8")
@@ -113,3 +116,85 @@ async def test_unload(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) 
     assert await hass.config_entries.async_unload(entry.entry_id)
 
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_refresh_button_reads_the_profile_now(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    entry = await _setup(hass, aioclient_mock)
+    event_id = _entity_id(hass, "event", "testuser_checkin_event")
+    button_id = _entity_id(hass, "button", "testuser_refresh")
+    requests = aioclient_mock.call_count
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PROFILE_URL, text=NEW_CHECKIN_HTML)
+    await hass.services.async_call("button", "press", {"entity_id": button_id}, blocking=True)
+    await hass.async_block_till_done()
+
+    assert aioclient_mock.call_count == 1  # one new request, no waiting for the next update
+    assert requests >= 1
+    assert hass.states.get(event_id).attributes["checkin_id"] == "201"
+    assert entry.runtime_data.last_update_success
+
+
+async def test_refresh_button_sends_nothing_during_a_rate_limit(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await _setup(hass, aioclient_mock)
+    button_id = _entity_id(hass, "button", "testuser_refresh")
+    entry.runtime_data._backoff_until = dt_util.utcnow() + timedelta(hours=1)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PROFILE_URL, text=PROFILE_HTML)
+
+    await hass.services.async_call("button", "press", {"entity_id": button_id}, blocking=True)
+    await hass.async_block_till_done()
+
+    assert aioclient_mock.call_count == 0
+
+
+async def test_schedule_entities_show_the_options(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    await _setup(hass, aioclient_mock)
+
+    assert hass.states.get(_entity_id(hass, "number", "testuser_update_interval")).state == "30.0"
+    assert hass.states.get(_entity_id(hass, "number", "testuser_happy_hour_interval")).state == "15.0"
+    assert hass.states.get(_entity_id(hass, "time", "testuser_happy_hour_start")).state == "17:00:00"
+    assert hass.states.get(_entity_id(hass, "time", "testuser_happy_hour_end")).state == "01:00:00"
+
+
+async def test_changing_the_schedule_entities_updates_the_options(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await _setup(hass, aioclient_mock)
+
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": _entity_id(hass, "number", "testuser_happy_hour_interval"), "value": 20},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "time",
+        "set_value",
+        {"entity_id": _entity_id(hass, "time", "testuser_happy_hour_start"), "time": "18:30:00"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    assert entry.options[CONF_HAPPY_INTERVAL] == 20
+    assert entry.options[CONF_HAPPY_START] == "18:30:00"
+    assert entry.state is ConfigEntryState.LOADED  # reloaded with the new schedule
+    assert entry.runtime_data._happy_minutes == 20
+    assert hass.states.get(_entity_id(hass, "time", "testuser_happy_hour_start")).state == "18:30:00"
+
+
+async def test_schedule_entities_reject_an_interval_below_the_minimum(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await _setup(hass, aioclient_mock)
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "number",
+            "set_value",
+            {"entity_id": _entity_id(hass, "number", "testuser_update_interval"), "value": 4},
+            blocking=True,
+        )

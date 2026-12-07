@@ -46,6 +46,7 @@
   the beer, brewery, rating, venue and comment, ready for your own automations.
 - **Recent check-ins with labels.** Each of the 5 recent check-ins is a sensor with the
   beer label as its picture.
+- **Refresh button.** Press it to read the profile now, without waiting for the next update.
 - **Happy hour.** A faster update interval in the evening, the normal one the rest of the
   day.
 - **Beer-history statistics (optional).** With a session cookie from your browser you also
@@ -114,14 +115,24 @@ update interval. Every entry is a separate request to Untappd, so keep intervals
 
 ### Update interval and happy hour
 
-Select **Configure** on the integration entry to change these:
+Change these with the entities below, or select **Configure** on the integration entry:
 
 | Option | Default | Range |
 | --- | --- | --- |
-| Update interval | 30 minutes | 15 to 1440 |
-| Happy-hour update interval | 15 minutes | 15 to 1440 |
+| Update interval | 30 minutes | 5 to 1440 |
+| Happy-hour update interval | 15 minutes | 5 to 1440 |
 | Happy hour starts | 17:00 | |
 | Happy hour ends | 01:00 | |
+
+| Entity | Setting |
+| --- | --- |
+| `number.untappd_<username>_update_interval` | Update interval |
+| `number.untappd_<username>_happy_hour_update_interval` | Happy-hour update interval |
+| `time.untappd_<username>_happy_hour_starts` | Happy hour starts |
+| `time.untappd_<username>_happy_hour_ends` | Happy hour ends |
+
+They are configuration entities, so they sit under the device's **Configuration** section.
+Changing one reloads the entry, which makes one request to Untappd.
 
 The happy-hour interval applies only inside the happy-hour window, which may cross
 midnight. Set both intervals to the same value to turn it off.
@@ -150,6 +161,12 @@ that configuration like a password store.
 
 Each username is one device, **Untappd &lt;username&gt;**. Entity IDs follow that name, for
 example `sensor.untappd_<username>_total_check_ins`.
+
+### Refresh button
+
+`button.untappd_<username>_refresh` reads the profile right away. Presses within a few seconds of
+each other are merged into one request, and during a rate-limit pause (see How it works) it
+sends nothing.
 
 ### Public profile
 

@@ -13,7 +13,7 @@ USER_AGENT = "Mozilla/5.0 (compatible; HomeAssistant-Untappd/0.1; personal use)"
 # Untappd closed its public API, so this reads the public profile page.
 # Keep the interval gentle.
 DEFAULT_SCAN_INTERVAL = 30  # minutes
-MIN_SCAN_INTERVAL = 15  # minutes
+MIN_SCAN_INTERVAL = 5  # minutes
 
 EVENT_NEW_CHECKIN = "new_checkin"
 
