@@ -46,6 +46,7 @@
   the beer, brewery, rating, venue and comment, ready for your own automations.
 - **Recent check-ins with labels.** Each of the 5 recent check-ins is a sensor with the
   beer label as its picture.
+- **Shared calendar.** One calendar with the check-ins of every user you added.
 - **Refresh button.** Press it to read the profile now, without waiting for the next update.
 - **Happy hour.** A faster update interval in the evening, the normal one the rest of the
   day.
@@ -197,6 +198,16 @@ sends nothing.
 
 These sensors stay empty until the first full sync finishes, which takes about 1 to 2
 minutes for most histories.
+
+## Calendar
+
+`calendar.untappd_check_ins` holds the check-ins of **all** configured users in one calendar. Each
+event is titled `username: beer (rating★)`, with the venue as location and the brewery, comment and
+link in the description. A check-in is shown as 30 minutes long.
+
+The public profile only lists the latest check-ins, so the calendar starts with those and grows from
+then on; older history cannot be read. It is kept in Home Assistant across restarts, and deleting a
+user removes their check-ins.
 
 ## Events
 
