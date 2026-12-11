@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.untappd import coordinator as coordinator_module
 from custom_components.untappd.const import CONF_COOKIE, CONF_USERNAME, DOMAIN
-from custom_components.untappd.coordinator import UntappdCoordinator, async_fetch_html
+from custom_components.untappd.coordinator import UntappdCoordinator, async_fetch_beer_page, async_fetch_html
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROFILE_HTML = (FIXTURES / "profile.html").read_text(encoding="utf-8")
@@ -254,3 +254,54 @@ async def test_incomplete_full_sync_waits_before_trying_again(
     await coordinator._async_update_data()  # stale, but cooling down: no new walk
 
     assert not coordinator._syncing
+
+
+async def test_beer_pagination_sends_xhr_headers_only_for_subsequent_pages(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(FIRST_PAGE_URL, text=BEERS_HTML)
+    aioclient_mock.get(NEXT_PAGE_URL, text=BEERS_HTML)
+
+    await async_fetch_beer_page(hass, "testuser", "a=b", None, offset=0)
+    await async_fetch_beer_page(hass, "testuser", "a=b", None, offset=3)
+
+    first_headers = aioclient_mock.mock_calls[0][3]
+    next_headers = aioclient_mock.mock_calls[1][3]
+    assert "X-Requested-With" not in first_headers
+    assert "Referer" not in first_headers
+    assert next_headers["X-Requested-With"] == "XMLHttpRequest"
+    assert next_headers["Referer"] == "https://untappd.com/user/testuser/beers?sort=date"
+    assert next_headers["Cookie"] == "a=b"
+    assert "User-Agent" in next_headers
+
+
+async def test_extra_headers_cannot_override_cookie_or_user_agent(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(PROFILE_URL, text=PROFILE_HTML)
+
+    await async_fetch_html(
+        hass,
+        "https://untappd.com/user/testuser",
+        cookie="a=b",
+        user_agent="real-ua",
+        extra_headers={"Cookie": "evil=1", "User-Agent": "evil-ua", "X-Requested-With": "XMLHttpRequest"},
+    )
+
+    headers = aioclient_mock.mock_calls[0][3]
+    assert headers["Cookie"] == "a=b"
+    assert headers["User-Agent"] == "real-ua"
+    assert headers["X-Requested-With"] == "XMLHttpRequest"
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['{"error": "rate_limited"}', "<html><head><title>Just a moment...</title></head></html>"],
+)
+async def test_bad_reply_on_later_beer_page_raises_unreadable(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, body: str
+) -> None:
+    aioclient_mock.get(NEXT_PAGE_URL, text=body)
+
+    with pytest.raises(ValueError, match="beer_history_unreadable"):
+        await async_fetch_beer_page(hass, "testuser", "a=b", None, offset=3)
