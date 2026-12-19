@@ -3,9 +3,12 @@
     pytest                                  # checks the default profile, caliel__
     UNTAPPD_LIVE_USER=<public name> pytest  # checks another public profile
 
-It sends one request with the integration's own User-Agent. A 403, a 429 or no network skips the
-test, because those say nothing about the markup. A page that loads but no longer parses fails: that
-is the signal that the markup changed. A 404 fails too, because the username is wrong.
+It sends one request with the integration's own User-Agent. A 403, a 429, a 5xx or no network skips
+the test, because those say nothing about the markup. A page that loads but no longer parses fails:
+that is the signal that the markup changed. A 404 fails too, because the username is wrong.
+
+The Home Assistant test plugin blocks every socket except 127.0.0.1 for each test, so the test asks for
+the `socket_enabled` fixture to reach the network.
 """
 
 from __future__ import annotations
@@ -34,14 +37,14 @@ def _fetch(username: str) -> str:
         with urllib.request.urlopen(request, timeout=30) as resp:
             return resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as err:
-        if err.code in (403, 429):
-            pytest.skip(f"Untappd blocked this network (HTTP {err.code}); markup not checked")
+        if err.code in (403, 429) or err.code >= 500:
+            pytest.skip(f"Untappd blocked or down (HTTP {err.code}); markup not checked")
         raise
-    except (urllib.error.URLError, TimeoutError) as err:
+    except OSError as err:  # URLError, timeouts and connections dropped while reading
         pytest.skip(f"Untappd unreachable ({err}); markup not checked")
 
 
-def test_live_profile_still_parses() -> None:
+def test_live_profile_still_parses(socket_enabled: None) -> None:
     try:
         data = parser.parse_profile(_fetch(USER), USER)
     except ValueError as err:
