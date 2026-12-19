@@ -7,8 +7,9 @@ It sends one request with the integration's own User-Agent. A 403, a 429, a 5xx 
 the test, because those say nothing about the markup. A page that loads but no longer parses fails:
 that is the signal that the markup changed. A 404 fails too, because the username is wrong.
 
-The Home Assistant test plugin blocks every socket except 127.0.0.1 for each test, so the test asks for
-the `socket_enabled` fixture to reach the network.
+The Home Assistant test plugin blocks every socket except 127.0.0.1 for each test, with pytest-socket.
+The test lifts both the socket block and the host allowlist to reach the network. The plugin sets
+them again before the next test.
 """
 
 from __future__ import annotations
@@ -44,7 +45,10 @@ def _fetch(username: str) -> str:
         pytest.skip(f"Untappd unreachable ({err}); markup not checked")
 
 
-def test_live_profile_still_parses(socket_enabled: None) -> None:
+def test_live_profile_still_parses() -> None:
+    from pytest_socket import _remove_restrictions  # undoes disable_socket and socket_allow_hosts
+
+    _remove_restrictions()
     try:
         data = parser.parse_profile(_fetch(USER), USER)
     except ValueError as err:
