@@ -9,3 +9,4 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+markers = ["live: calls the real Untappd page; deselect with -m 'not live'"]
